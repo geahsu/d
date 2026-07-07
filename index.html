@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>末日辦公室 3D 狙擊戰</title>
+  <style>
+    html, body { margin:0; height:100%; overflow:hidden; background:#05070b; font-family: Arial, "Microsoft JhengHei", sans-serif; }
+    canvas { display:block; }
+    #hud {
+      position: fixed; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 2px 5px #000;
+      user-select:none;
+    }
+    #topbar {
+      position:absolute; top:10px; left:10px; right:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+      font-size:14px;
+    }
+    .pill { background:rgba(0,0,0,.48); border:1px solid rgba(255,255,255,.18); border-radius:14px; padding:8px 10px; backdrop-filter: blur(6px); }
+    .danger { color:#ff6969; }
+    .good { color:#6dff9c; }
+    .gold { color:#ffd85a; }
+    #crosshair {
+      position:absolute; left:50%; top:50%; width:24px; height:24px; transform:translate(-50%,-50%); opacity:.95;
+    }
+    #crosshair:before, #crosshair:after { content:""; position:absolute; background:white; box-shadow:0 0 5px black; }
+    #crosshair:before { left:11px; top:2px; width:2px; height:20px; }
+    #crosshair:after { left:2px; top:11px; width:20px; height:2px; }
+    #scopeRing {
+      position:absolute; left:50%; top:50%; width:82vh; height:82vh; transform:translate(-50%,-50%);
+      border:12px solid rgba(0,0,0,.9); border-radius:50%; display:none; box-shadow: 0 0 0 2000px rgba(0,0,0,.72) inset, 0 0 0 2000px rgba(0,0,0,.72);
+      pointer-events:none;
+    }
+    #scopeRing:before, #scopeRing:after { content:""; position:absolute; background:rgba(255,255,255,.75); left:50%; top:50%; transform:translate(-50%,-50%); }
+    #scopeRing:before { width:2px; height:88%; }
+    #scopeRing:after { height:2px; width:88%; }
+    #message {
+      position:absolute; top:74px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.58); padding:10px 16px; border-radius:14px;
+      border:1px solid rgba(255,255,255,.22); font-size:16px; min-width:260px; text-align:center; opacity:0; transition:.25s;
+    }
+    #help {
+      position:absolute; bottom:12px; left:12px; max-width:560px; line-height:1.55; font-size:13px; background:rgba(0,0,0,.48); border:1px solid rgba(255,255,255,.18); border-radius:14px; padding:10px 12px;
+    }
+    #minimap {
+      position:absolute; right:14px; bottom:14px; width:160px; height:160px; background:rgba(0,0,0,.46); border:1px solid rgba(255,255,255,.22); border-radius:16px;
+    }
+    #startScreen, #shop, #gameOver {
+      position:fixed; inset:0; display:flex; align-items:center; justify-content:center; color:white; z-index:10;
+      background: radial-gradient(circle at 50% 30%, rgba(44,68,88,.78), rgba(2,4,8,.96) 65%);
+    }
+    .panel {
+      width:min(900px, calc(100vw - 34px)); max-height: calc(100vh - 34px); overflow:auto;
+      background:rgba(9,13,20,.86); border:1px solid rgba(255,255,255,.22); border-radius:24px; padding:22px; box-shadow:0 20px 80px #000;
+    }
+    h1 { margin:0 0 6px; font-size:34px; letter-spacing:2px; }
+    h2 { margin:8px 0 12px; }
+    .subtitle { color:#d7e7ff; line-height:1.55; margin-bottom:16px; }
+    button {
+      cursor:pointer; border:0; border-radius:14px; padding:10px 15px; font-weight:bold; color:#10131a; background:linear-gradient(180deg,#f9d95a,#f3a733);
+      box-shadow:0 5px 0 rgba(0,0,0,.4); margin:4px; transition:.1s; font-size:14px;
+    }
+    button:hover { transform:translateY(-1px); filter:brightness(1.08); }
+    button:active { transform:translateY(3px); box-shadow:0 2px 0 rgba(0,0,0,.4); }
+    button.secondary { background:linear-gradient(180deg,#8bd8ff,#4ea8ff); }
+    button.red { background:linear-gradient(180deg,#ff8b8b,#ff4e4e); }
+    button:disabled { opacity:.45; cursor:not-allowed; filter:grayscale(1); }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:10px; }
+    .card { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); border-radius:18px; padding:13px; }
+    .small { font-size:13px; color:#c9d6e4; line-height:1.45; }
+    .tag { display:inline-block; border-radius:999px; padding:3px 8px; background:rgba(255,255,255,.15); margin:2px; font-size:12px; }
+    #shop { display:none; pointer-events:auto; background:rgba(0,0,0,.72); }
+    #gameOver { display:none; background:rgba(0,0,0,.84); }
+    #damageFlash { position:fixed; inset:0; background:rgba(255,0,0,.25); opacity:0; pointer-events:none; z-index:3; transition:.15s; }
+    #hitMarker { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:42px; color:#fff; opacity:0; text-shadow:0 0 8px #000; transition:.08s; }
+  </style>
+</head>
+<body>
+  <div id="startScreen">
+    <div class="panel">
+      <h1>末日辦公室 3D 狙擊戰</h1>
+      <div class="subtitle">
+        你被困在一棟廢棄辦公室裡。白天只有 <b>30 秒</b> 可以整理戰況，晚上有 <b>1 分鐘</b> 的僵屍大攻勢。<br>
+        你有 AI 隊友，隊友倒下時靠近他按 <b>E</b> 使用治療針救援。存錢買更強的狙擊槍，守住辦公室！
+      </div>
+      <div class="grid">
+        <div class="card"><b>操作</b><div class="small">W 向前、A 向左、S 向後、D 向右；滑鼠看方向、左鍵射擊、右鍵開鏡、R 換彈、B 商店、E 救隊友/互動。</div></div>
+        <div class="card"><b>玩法</b><div class="small">爆頭有更多金幣。夜晚僵屍更多更兇。AI 隊友會跟著你並自動射擊。</div></div>
+        <div class="card"><b>目標</b><div class="small">活越久越好，救隊友、買狙擊槍、打倒辦公室裡的所有僵屍。</div></div>
+      </div>
+      <br>
+      <button id="startBtn">開始遊戲</button>
+      <button id="howBtn" class="secondary">再看一次操作</button>
+      <div class="small" style="margin-top:10px">第一次點開始後，請點畫面讓滑鼠鎖定，這樣才能像 3D 射擊遊戲一樣轉視角。</div>
+    </div>
+  </div>
+
+  <div id="shop">
+    <div class="panel">
+      <h2>狙擊槍商店</h2>
+      <div id="shopMoney" class="subtitle"></div>
+      <div id="weaponCards" class="grid"></div>
+      <hr style="border-color:rgba(255,255,255,.15)">
+      <div class="card">
+        <b>補給</b><br>
+        <span class="small">治療針可以救倒下的隊友。</span><br>
+        <button id="buySyringe">購買治療針 $150</button>
+      </div>
+      <br><button id="closeShop" class="red">關閉商店 B</button>
+    </div>
+  </div>
+
+  <div id="gameOver">
+    <div class="panel" style="text-align:center">
+      <h1>你被僵屍包圍了！</h1>
+      <p id="finalStats"></p>
+      <button onclick="location.reload()">重新開始</button>
+    </div>
+  </div>
+
+  <div id="damageFlash"></div>
+  <div id="hud">
+    <div id="topbar">
+      <span class="pill">生命：<b id="hp">100</b></span>
+      <span class="pill gold">金錢：$<b id="money">0</b></span>
+      <span class="pill">槍：<b id="gunName">Rust Scout</b></span>
+      <span class="pill">子彈：<b id="ammo">5/5</b></span>
+      <span class="pill">治療針：<b id="syringes">3</b></span>
+      <span class="pill">時間：<b id="phase">白天</b> <b id="timer">30</b>s</span>
+      <span class="pill">天數：<b id="day">1</b></span>
+      <span class="pill danger">僵屍：<b id="zombiesLeft">0</b></span>
+      <span class="pill good">隊友：<b id="mates">2</b></span>
+    </div>
+    <div id="message"></div>
+    <div id="crosshair"></div>
+    <div id="scopeRing"></div>
+    <div id="hitMarker">✦</div>
+    <canvas id="minimap" width="160" height="160"></canvas>
+    <div id="help">
+      <b>W</b> 前進｜<b>A</b> 左移｜<b>S</b> 後退｜<b>D</b> 右移｜<b>滑鼠</b> 轉視角｜<b>左鍵</b> 射擊｜<b>右鍵</b> 開鏡｜<b>R</b> 換彈｜<b>B</b> 商店｜<b>E</b> 靠近倒下隊友救援<br>
+      小提示：晚上僵屍更多，隊友倒下時會出現紅色十字標記，靠近他按 E。
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    (() => {
+      const $ = (id) => document.getElementById(id);
+      const hud = {
+        hp: $('hp'), money: $('money'), gunName: $('gunName'), ammo: $('ammo'), syringes: $('syringes'),
+        phase: $('phase'), timer: $('timer'), day: $('day'), zombiesLeft: $('zombiesLeft'), mates: $('mates'),
+        message: $('message'), scopeRing: $('scopeRing'), damageFlash: $('damageFlash'), hitMarker: $('hitMarker')
+      };
+
+      if (!window.THREE) {
+        document.body.innerHTML = '<div style="color:white;font-family:sans-serif;padding:30px">Three.js 載入失敗。請確認網路可以連到 jsDelivr CDN，或把 three.min.js 放到同資料夾。</div>';
+        return;
+      }
+
+      let scene, camera, renderer, clock;
+      let yaw = 0, pitch = 0;
+      let keys = {};
+      let pointerLocked = false;
+      let isStarted = false;
+      let isShopOpen = false;
+      let scoped = false;
+      let reloading = false;
+      let gameEnded = false;
+
+      const world = {
+        size: 92,
+        colliders: [],
+        zombies: [],
+        teammates: [],
+        bullets: [],
+        particles: [],
+        decals: [],
+        player: {
+          pos: new THREE.Vector3(0, 1.7, 18),
+          vel: new THREE.Vector3(),
+          hp: 100,
+          maxHp: 100,
+          radius: 0.65,
+          height: 1.7,
+          money: 250,
+          syringes: 3,
+          kills: 0,
+          headshots: 0
+        },
+        phase: 'day',
+        phaseTime: 30,
+        day: 1,
+        spawnTick: 0,
+        nightIntensity: 1,
+        lastShot: 0
+      };
+
+      const weapons = [
+        { id:'rust', name:'Rust Scout', price:0, owned:true, dmg:75, head:210, mag:5, fireRate:1.15, reload:1.7, zoom:38, spread:0.003, desc:'舊辦公室找到的老狙擊槍，穩定但傷害普通。' },
+        { id:'falcon', name:'Falcon M24', price:550, owned:false, dmg:110, head:330, mag:6, fireRate:0.95, reload:1.55, zoom:32, spread:0.0022, desc:'準度更好，爆頭很痛，適合中期。' },
+        { id:'thunder', name:'Thunder-7', price:1350, owned:false, dmg:165, head:520, mag:4, fireRate:1.25, reload:1.9, zoom:28, spread:0.0015, desc:'雷霆重狙，打身體也很痛。' },
+        { id:'eclipse', name:'Eclipse .50', price:3200, owned:false, dmg:240, head:820, mag:3, fireRate:1.55, reload:2.25, zoom:24, spread:0.0008, desc:'末日最強反器材狙擊槍，一槍改變戰局。' }
+      ];
+      let currentWeapon = weapons[0];
+      let ammo = currentWeapon.mag;
+
+      function init() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x101722);
+        scene.fog = new THREE.Fog(0x0b0f16, 20, 95);
+
+        camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 500);
+        camera.position.copy(world.player.pos);
+
+        renderer = new THREE.WebGLRenderer({ antialias:true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        clock = new THREE.Clock();
+        addLights();
+        buildOfficeMap();
+        spawnTeammates();
+        spawnInitialZombies();
+        makeShopCards();
+        updateHUD();
+        bindEvents();
+        loop();
+      }
+
+      function addLights() {
+        const amb = new THREE.HemisphereLight(0xcddfff, 0x1d180e, 0.7);
+        scene.add(amb);
+        const sun = new THREE.DirectionalLight(0xfff4d0, 1.2);
+        sun.position.set(25, 40, 10);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.camera.left = -60; sun.shadow.camera.right = 60; sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
+        sun.userData.kind = 'sun';
+        scene.add(sun);
+        for (let i = 0; i < 12; i++) {
+          const l = new THREE.PointLight(i % 3 === 0 ? 0xffe2a6 : 0xb8d6ff, 0.45, 18, 2);
+          l.position.set(-36 + (i % 4) * 24, 5.5, -30 + Math.floor(i / 4) * 28);
+          scene.add(l);
+          const fixture = new THREE.Mesh(new THREE.BoxGeometry(5, .12, 1.2), new THREE.MeshStandardMaterial({ color:0xd8e7ff, emissive:0x303842 }));
+          fixture.position.copy(l.position); fixture.position.y = 4.7;
+          scene.add(fixture);
+        }
+      }
+
+      function mat(color, rough=.75, metal=.05) {
+        return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+      }
+
+      function addBox(x,y,z,w,h,d,color, name='wall', cast=true, collide=true) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(color));
+        mesh.position.set(x,y,z);
+        mesh.castShadow = cast; mesh.receiveShadow = true;
+        mesh.userData.kind = name;
+        scene.add(mesh);
+        if (collide) {
+          mesh.updateMatrixWorld();
+          world.colliders.push({ mesh, box: new THREE.Box3().setFromObject(mesh), kind:name });
+        }
+        return mesh;
+      }
+
+      function addCylinder(x,y,z,r,h,color, name='prop', collide=true) {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,20), mat(color));
+        mesh.position.set(x,y,z);
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        mesh.userData.kind = name;
+        scene.add(mesh);
+        if (collide) {
+          mesh.updateMatrixWorld();
+          world.colliders.push({ mesh, box: new THREE.Box3().setFromObject(mesh), kind:name });
+        }
+        return mesh;
+      }
+
+      function buildOfficeMap() {
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(world.size, world.size), new THREE.MeshStandardMaterial({ color:0x394048, roughness:.92 }));
+        floor.rotation.x = -Math.PI/2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        // Dirty floor grid/carpet strips
+        for (let i = -45; i <= 45; i += 6) addBox(i, .01, 0, .08, .02, world.size, 0x2e363c, 'floorLine', false, false);
+        for (let z = -45; z <= 45; z += 6) addBox(0, .012, z, world.size, .02, .08, 0x2c3138, 'floorLine', false, false);
+
+        // Outer walls
+        addBox(0, 2.5, -46, 92, 5, 2, 0x27313b, 'wall');
+        addBox(0, 2.5, 46, 92, 5, 2, 0x27313b, 'wall');
+        addBox(-46, 2.5, 0, 2, 5, 92, 0x27313b, 'wall');
+        addBox(46, 2.5, 0, 2, 5, 92, 0x27313b, 'wall');
+
+        // Broken offices / corridors
+        addBox(-18, 2.2, -17, 2, 4.4, 42, 0x313b45, 'wall');
+        addBox(17, 2.2, 13, 2, 4.4, 45, 0x313b45, 'wall');
+        addBox(0, 2.2, -5, 27, 4.4, 2, 0x313b45, 'wall');
+        addBox(31, 2.2, -18, 24, 4.4, 2, 0x313b45, 'wall');
+        addBox(-31, 2.2, 20, 26, 4.4, 2, 0x313b45, 'wall');
+        addBox(0, 2.2, 31, 36, 4.4, 2, 0x313b45, 'wall');
+
+        // Broken glass panels
+        for (let i=0;i<7;i++) {
+          const g = addBox(-36 + i*12, 2.4, -44.6, 5.5, 3.2, .18, 0x78a7bb, 'glass', true, false);
+          g.material.transparent = true; g.material.opacity = .28;
+        }
+
+        // Cubicles, desks, shelves, chairs
+        const cubicleColor = 0x465260;
+        for (let x of [-34,-26,-8,8,26,34]) {
+          for (let z of [-31,-23,5,13,34]) {
+            if (Math.random() < .82) {
+              addBox(x, .8, z, 6, 1.6, .35, cubicleColor, 'cubicle');
+              addBox(x-3, .8, z+2.4, .35, 1.6, 5, cubicleColor, 'cubicle');
+              addBox(x, .55, z+1.2, 4.6, .35, 2.2, 0x6a4f3a, 'desk');
+              addBox(x+1.7, .45, z+3.1, 1.1, .9, 1.1, 0x1f252d, 'chair');
+              if (Math.random() < .65) addBox(x-1.5, .86, z+1.1, .8, .5, .08, 0x11151c, 'monitor', true, false);
+            }
+          }
+        }
+
+        // Central barricades and abandoned objects
+        addBox(0, .75, 0, 10, 1.5, 2.2, 0x7b593c, 'barricade');
+        addBox(5, .45, 3, 2.4, .9, 6, 0x644832, 'barricade');
+        addBox(-6, .5, 4, 5, 1, 1.2, 0x5a402d, 'barricade');
+        for (let i=0;i<16;i++) {
+          addCylinder(-40 + Math.random()*80, .45, -38 + Math.random()*78, .35, .9, 0x4b4f55, 'trash');
+        }
+        for (let i=0;i<12;i++) {
+          addBox(-40 + Math.random()*80, .25, -38 + Math.random()*78, 1.3, .5, 1.3, 0x333840, 'crate');
+        }
+
+        // Shop glowing area
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, .09, 8, 60), new THREE.MeshBasicMaterial({ color:0xf6c642 }));
+        ring.rotation.x = Math.PI/2;
+        ring.position.set(35, .05, 35);
+        ring.userData.kind = 'shopRing';
+        scene.add(ring);
+        const shopSign = addBox(35, 2.2, 37.4, 7, 2.2, .25, 0x2a2a18, 'sign', true, false);
+        shopSign.material.emissive = new THREE.Color(0x201500);
+        makeTextSprite('狙擊槍商店\n按 B 開啟', new THREE.Vector3(35, 3.2, 37.1), 1.2);
+      }
+
+      function makeTextSprite(text, position, scale=1) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512; canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0,0,512,256);
+        ctx.strokeStyle = '#ffd75a'; ctx.lineWidth = 8; ctx.strokeRect(8,8,496,240);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 46px Microsoft JhengHei, Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        text.split('\n').forEach((line, i, arr) => ctx.fillText(line, 256, 118 + (i-(arr.length-1)/2)*58));
+        const tex = new THREE.CanvasTexture(canvas);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, transparent:true }));
+        sprite.position.copy(position); sprite.scale.set(5*scale,2.5*scale,1);
+        scene.add(sprite);
+        return sprite;
+      }
+
+      function makeHumanoid(color, accent, isZombie=false) {
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CapsuleGeometry(.45, 1.0, 5, 10), mat(color));
+        body.position.y = 1.05; body.castShadow = true; body.userData.part = 'body'; body.userData.root = group;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(.34, 16, 12), mat(accent));
+        head.position.y = 1.9; head.castShadow = true; head.userData.part = 'head'; head.userData.root = group;
+        const armL = new THREE.Mesh(new THREE.BoxGeometry(.22,.85,.22), mat(color)); armL.position.set(-.55,1.15,.03); armL.castShadow = true; armL.userData.root = group;
+        const armR = armL.clone(); armR.position.x = .55; armR.userData.root = group;
+        group.add(body, head, armL, armR);
+        if (isZombie) {
+          const eye1 = new THREE.Mesh(new THREE.SphereGeometry(.045,8,6), new THREE.MeshBasicMaterial({color:0xff2a2a})); eye1.position.set(-.11,1.96,-.31);
+          const eye2 = eye1.clone(); eye2.position.x = .11;
+          group.add(eye1, eye2);
+        } else {
+          const gun = new THREE.Mesh(new THREE.BoxGeometry(.18,.18,1.25), mat(0x161616, .4, .3));
+          gun.position.set(.45,1.33,-.58); gun.castShadow = true; group.add(gun);
+        }
+        return group;
+      }
+
+      function spawnTeammates() {
+        const starts = [new THREE.Vector3(-3,0,19), new THREE.Vector3(3,0,19)];
+        for (let i=0;i<2;i++) {
+          const mesh = makeHumanoid(i===0?0x2d8fff:0x34d19a, 0xffd6b5, false);
+          mesh.position.copy(starts[i]);
+          mesh.userData = { kind:'teammate', hp:100, maxHp:100, down:false, reviveProgress:0, shootCd:0, name:i===0?'阿藍':'小綠', followOffset:new THREE.Vector3(i===0?-2:2,0,3), target:null };
+          scene.add(mesh);
+          world.teammates.push(mesh);
+        }
+      }
+
+      function spawnInitialZombies() {
+        for (let i=0;i<7;i++) spawnZombie(randomSpawnPoint(), false);
+      }
+
+      function randomSpawnPoint() {
+        const edge = Math.floor(Math.random()*4);
+        const margin = 41;
+        if (edge === 0) return new THREE.Vector3(-margin,0,-margin + Math.random()*82);
+        if (edge === 1) return new THREE.Vector3(margin,0,-margin + Math.random()*82);
+        if (edge === 2) return new THREE.Vector3(-margin + Math.random()*82,0,-margin);
+        return new THREE.Vector3(-margin + Math.random()*82,0,margin);
+      }
+
+      function spawnZombie(pos, elite=false) {
+        const z = makeHumanoid(elite ? 0x5c2530 : 0x3e6d37, elite ? 0xe1a642 : 0x90b56d, true);
+        z.position.copy(pos);
+        const dayBoost = 1 + (world.day-1)*0.18;
+        const nightBoost = world.phase === 'night' ? 1.35 : 1;
+        z.userData = {
+          kind:'zombie', hp:(elite?420:170)*dayBoost*nightBoost, maxHp:(elite?420:170)*dayBoost*nightBoost,
+          speed:(elite?3.0:2.0) * (world.phase === 'night' ? 1.22 : .9), attackCd:0, hitFlash:0, elite,
+          value: elite ? 130 : 55
+        };
+        z.traverse(o => { o.userData.root = z; });
+        scene.add(z);
+        world.zombies.push(z);
+        return z;
+      }
+
+      function bindEvents() {
+        window.addEventListener('resize', () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        document.addEventListener('keydown', (e) => {
+          keys[e.code] = true;
+          if (!isStarted || gameEnded) return;
+          if (e.code === 'KeyB') toggleShop();
+          if (e.code === 'KeyR') reload();
+          if (e.code === 'KeyE') interact();
+          if (e.code >= 'Digit1' && e.code <= 'Digit4') {
+            const idx = Number(e.code.replace('Digit','')) - 1;
+            if (weapons[idx] && weapons[idx].owned) equipWeapon(weapons[idx]);
+          }
+        });
+        document.addEventListener('keyup', (e) => keys[e.code] = false);
+        document.addEventListener('mousemove', (e) => {
+          if (!pointerLocked || isShopOpen || gameEnded) return;
+          yaw -= e.movementX * 0.0023;
+          pitch -= e.movementY * 0.0023;
+          pitch = Math.max(-1.35, Math.min(1.25, pitch));
+        });
+        document.addEventListener('pointerlockchange', () => pointerLocked = document.pointerLockElement === renderer.domElement);
+        document.addEventListener('mousedown', (e) => {
+          if (!isStarted || gameEnded) return;
+          if (!pointerLocked && !isShopOpen) renderer.domElement.requestPointerLock();
+          if (isShopOpen) return;
+          if (e.button === 0) shoot();
+          if (e.button === 2) setScoped(true);
+        });
+        document.addEventListener('mouseup', (e) => { if (e.button === 2) setScoped(false); });
+        document.addEventListener('contextmenu', e => e.preventDefault());
+
+        $('startBtn').addEventListener('click', () => {
+          $('startScreen').style.display = 'none';
+          isStarted = true;
+          renderer.domElement.requestPointerLock();
+          showMsg('活下去！晚上僵屍會暴增，別忘了救隊友。');
+        });
+        $('howBtn').addEventListener('click', () => alert('WASD 移動\n滑鼠轉視角\n左鍵射擊\n右鍵開鏡\nR 換彈\nB 商店\nE 救倒下隊友'));
+        $('closeShop').addEventListener('click', toggleShop);
+        $('buySyringe').addEventListener('click', () => {
+          if (world.player.money >= 150) { world.player.money -= 150; world.player.syringes++; showMsg('買到 1 支治療針'); updateHUD(); }
+          else showMsg('錢不夠，打僵屍賺錢！');
+        });
+      }
+
+      function makeShopCards() {
+        const wrap = $('weaponCards');
+        wrap.innerHTML = '';
+        weapons.forEach((w, idx) => {
+          const div = document.createElement('div');
+          div.className = 'card';
+          div.innerHTML = `
+            <b>${idx+1}. ${w.name}</b><br>
+            <span class="tag">價格 $${w.price}</span><span class="tag">傷害 ${w.dmg}</span><span class="tag">爆頭 ${w.head}</span><span class="tag">彈匣 ${w.mag}</span>
+            <div class="small">${w.desc}</div><br>
+            <button data-id="${w.id}">${w.owned ? (currentWeapon.id===w.id?'使用中':'裝備') : '購買'}</button>
+          `;
+          wrap.appendChild(div);
+          div.querySelector('button').addEventListener('click', () => buyOrEquip(w));
+        });
+      }
+
+      function buyOrEquip(w) {
+        if (!w.owned) {
+          if (world.player.money < w.price) { showMsg('錢不夠買這把狙擊槍！'); return; }
+          world.player.money -= w.price;
+          w.owned = true;
+          showMsg('購買成功：' + w.name);
+        }
+        equipWeapon(w);
+        makeShopCards();
+        updateHUD();
+      }
+
+      function equipWeapon(w) {
+        currentWeapon = w;
+        ammo = Math.min(ammo, w.mag);
+        if (ammo <= 0) ammo = w.mag;
+        camera.fov = scoped ? currentWeapon.zoom : 72;
+        camera.updateProjectionMatrix();
+        showMsg('切換狙擊槍：' + w.name);
+        makeShopCards();
+        updateHUD();
+      }
+
+      function toggleShop() {
+        isShopOpen = !isShopOpen;
+        $('shop').style.display = isShopOpen ? 'flex' : 'none';
+        $('shopMoney').textContent = `目前金錢：$${world.player.money}　目前武器：${currentWeapon.name}`;
+        makeShopCards();
+        if (isShopOpen && pointerLocked) document.exitPointerLock();
+        if (!isShopOpen && isStarted) setTimeout(() => renderer.domElement.requestPointerLock(), 80);
+      }
+
+      function setScoped(v) {
+        scoped = v;
+        hud.scopeRing.style.display = scoped ? 'block' : 'none';
+        camera.fov = scoped ? currentWeapon.zoom : 72;
+        camera.updateProjectionMatrix();
+      }
+
+      function reload() {
+        if (reloading || ammo === currentWeapon.mag) return;
+        reloading = true;
+        showMsg('換彈中...');
+        setTimeout(() => { ammo = currentWeapon.mag; reloading = false; showMsg('換彈完成'); updateHUD(); }, currentWeapon.reload * 1000);
+      }
+
+      function shoot() {
+        const now = performance.now()/1000;
+        if (reloading || now - world.lastShot < currentWeapon.fireRate) return;
+        if (ammo <= 0) { showMsg('沒子彈了，按 R 換彈！'); return; }
+        world.lastShot = now;
+        ammo--;
+        updateHUD();
+        addMuzzleFlash();
+
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        const spread = scoped ? currentWeapon.spread * .3 : currentWeapon.spread * 3.8;
+        dir.x += (Math.random()-.5)*spread;
+        dir.y += (Math.random()-.5)*spread;
+        dir.z += (Math.random()-.5)*spread;
+        dir.normalize();
+
+        const ray = new THREE.Raycaster(camera.position, dir, 0, 120);
+        const targets = [];
+        world.zombies.forEach(z => z.traverse(o => { if (o.isMesh) targets.push(o); }));
+        const hits = ray.intersectObjects(targets, false);
+        if (hits.length) {
+          const obj = hits[0].object;
+          const root = obj.userData.root || obj.parent;
+          const isHead = obj.userData.part === 'head';
+          const dmg = isHead ? currentWeapon.head : currentWeapon.dmg;
+          damageZombie(root, dmg, isHead, hits[0].point);
+        } else {
+          makeBulletTrail(camera.position.clone(), camera.position.clone().add(dir.multiplyScalar(65)), 0xeff7ff);
+        }
+      }
+
+      function damageZombie(z, dmg, head, point) {
+        if (!z || z.userData.kind !== 'zombie') return;
+        z.userData.hp -= dmg;
+        z.userData.hitFlash = .12;
+        makeBulletTrail(camera.position.clone(), point, head ? 0xfff1a6 : 0xbde8ff);
+        addImpact(point, head ? 0xffd148 : 0xffffff);
+        showHitMarker(head);
+        if (z.userData.hp <= 0) killZombie(z, head);
+      }
+
+      function killZombie(z, head) {
+        const idx = world.zombies.indexOf(z);
+        if (idx >= 0) world.zombies.splice(idx, 1);
+        scene.remove(z);
+        world.player.kills++;
+        if (head) world.player.headshots++;
+        const gain = Math.round(z.userData.value + (head ? 45 : 0));
+        world.player.money += gain;
+        showMsg((head ? '爆頭！' : '擊倒僵屍！') + ` +$${gain}`);
+        if (Math.random() < .18) { world.player.syringes++; showMsg('僵屍掉落治療針 +1'); }
+        updateHUD();
+      }
+
+      function addMuzzleFlash() {
+        const pos = camera.position.clone();
+        const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+        const light = new THREE.PointLight(0xfff0b0, 1.8, 7);
+        light.position.copy(pos).add(dir.multiplyScalar(1.2));
+        scene.add(light);
+        setTimeout(() => scene.remove(light), 55);
+      }
+
+      function makeBulletTrail(a,b,color) {
+        const geo = new THREE.BufferGeometry().setFromPoints([a,b]);
+        const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent:true, opacity:.8 }));
+        line.userData.life = .08;
+        scene.add(line); world.particles.push(line);
+      }
+
+      function addImpact(point, color) {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(.08,8,6), new THREE.MeshBasicMaterial({color}));
+        s.position.copy(point); s.userData.life = .25; scene.add(s); world.particles.push(s);
+      }
+
+      function showHitMarker(head=false) {
+        hud.hitMarker.textContent = head ? '✹' : '✦';
+        hud.hitMarker.style.color = head ? '#ffd752' : '#fff';
+        hud.hitMarker.style.opacity = 1;
+        setTimeout(() => hud.hitMarker.style.opacity = 0, 120);
+      }
+
+      function interact() {
+        // Revive closest downed teammate
+        let closest = null, dist = Infinity;
+        for (const t of world.teammates) {
+          if (!t.userData.down) continue;
+          const d = t.position.distanceTo(world.player.pos);
+          if (d < dist) { dist = d; closest = t; }
+        }
+        if (closest && dist < 4) {
+          if (world.player.syringes <= 0) { showMsg('沒有治療針！去商店買或打僵屍掉落。'); return; }
+          world.player.syringes--;
+          closest.userData.hp = 70;
+          closest.userData.down = false;
+          closest.rotation.z = 0;
+          closest.position.y = 0;
+          showMsg(`你用治療針救起了 ${closest.userData.name}！`);
+          updateHUD();
+          return;
+        }
+        const shopPos = new THREE.Vector3(35,0,35);
+        if (world.player.pos.distanceTo(shopPos) < 5.2) toggleShop();
+        else showMsg('附近沒有可互動的東西。');
+      }
+
+      function loop() {
+        requestAnimationFrame(loop);
+        const dt = Math.min(.05, clock ? clock.getDelta() : .016);
+        if (isStarted && !gameEnded && !isShopOpen) update(dt);
+        render();
+      }
+
+      function update(dt) {
+        updatePhase(dt);
+        updatePlayer(dt);
+        updateTeammates(dt);
+        updateZombies(dt);
+        updateParticles(dt);
+        updateLighting(dt);
+        drawMinimap();
+        updateHUD();
+        if (world.player.hp <= 0) endGame();
+      }
+
+      function updatePhase(dt) {
+        world.phaseTime -= dt;
+        world.spawnTick -= dt;
+        if (world.spawnTick <= 0) {
+          const night = world.phase === 'night';
+          const amount = night ? (world.day >= 3 ? 3 : 2) : 1;
+          for (let i=0;i<amount;i++) spawnZombie(randomSpawnPoint(), Math.random() < .13 + world.day*.015);
+          world.spawnTick = night ? Math.max(1.4, 3.4 - world.day*.12) : Math.max(4.0, 6.5 - world.day*.15);
+        }
+        if (world.phaseTime <= 0) {
+          if (world.phase === 'day') {
+            world.phase = 'night'; world.phaseTime = 60;
+            showMsg(`第 ${world.day} 天夜晚開始！僵屍更多了！`);
+            for (let i=0;i<5+world.day;i++) spawnZombie(randomSpawnPoint(), Math.random()<.18);
+          } else {
+            world.phase = 'day'; world.phaseTime = 30; world.day++;
+            world.player.hp = Math.min(world.player.maxHp, world.player.hp + 20);
+            world.player.money += 120 + world.day * 20;
+            showMsg(`第 ${world.day} 天白天！回血 +20，生存獎金 +$${120 + world.day * 20}`);
+          }
+        }
+      }
+
+      function updatePlayer(dt) {
+        // 標準 FPS 控制：W = 鏡頭前方、S = 後退、A = 左移、D = 右移
+        // Three.js 的相機前方是 local -Z，所以 yaw 轉向時 x 要用 -sin(yaw)。
+        const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+        const move = new THREE.Vector3();
+        if (keys.KeyW) move.add(forward);
+        if (keys.KeyS) move.sub(forward);
+        if (keys.KeyA) move.sub(right);
+        if (keys.KeyD) move.add(right);
+        if (move.lengthSq() > 0) move.normalize();
+        const speed = scoped ? 3.1 : 6.4;
+        const next = world.player.pos.clone().add(move.multiplyScalar(speed*dt));
+        if (!collidesAt(next, world.player.radius)) world.player.pos.copy(next);
+        else {
+          const nextX = world.player.pos.clone(); nextX.x = next.x;
+          const nextZ = world.player.pos.clone(); nextZ.z = next.z;
+          if (!collidesAt(nextX, world.player.radius)) world.player.pos.copy(nextX);
+          if (!collidesAt(nextZ, world.player.radius)) world.player.pos.copy(nextZ);
+        }
+        world.player.pos.x = THREE.MathUtils.clamp(world.player.pos.x, -43.5, 43.5);
+        world.player.pos.z = THREE.MathUtils.clamp(world.player.pos.z, -43.5, 43.5);
+        camera.position.copy(world.player.pos);
+        camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      }
+
+      function collidesAt(pos, radius) {
+        const box = new THREE.Box3(new THREE.Vector3(pos.x-radius, .1, pos.z-radius), new THREE.Vector3(pos.x+radius, 2.1, pos.z+radius));
+        for (const c of world.colliders) if (box.intersectsBox(c.box)) return true;
+        return false;
+      }
+
+      function nearestZombie(pos, range=38) {
+        let best=null, dist=range;
+        for (const z of world.zombies) {
+          const d = z.position.distanceTo(pos);
+          if (d < dist) { best=z; dist=d; }
+        }
+        return best;
+      }
+
+      function updateTeammates(dt) {
+        let alive = 0;
+        for (const t of world.teammates) {
+          const data = t.userData;
+          if (data.down) {
+            t.rotation.z = Math.PI/2;
+            t.position.y = .35;
+            continue;
+          }
+          alive++;
+          data.shootCd -= dt;
+          const target = nearestZombie(t.position, 32);
+          if (target) {
+            const dir = target.position.clone().sub(t.position); dir.y=0;
+            t.rotation.y = Math.atan2(dir.x, dir.z);
+            if (data.shootCd <= 0) {
+              data.shootCd = .85 + Math.random()*.45;
+              const dmg = 34 + world.day*2;
+              target.userData.hp -= dmg;
+              makeBulletTrail(t.position.clone().add(new THREE.Vector3(0,1.35,0)), target.position.clone().add(new THREE.Vector3(0,1.3,0)), 0x6dffe9);
+              if (target.userData.hp <= 0) killZombie(target, false);
+            }
+          } else {
+            const desired = world.player.pos.clone().add(data.followOffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0), yaw));
+            const delta = desired.sub(t.position); delta.y=0;
+            if (delta.length() > 1.2) {
+              delta.normalize();
+              const next = t.position.clone().add(delta.multiplyScalar(4.2*dt));
+              if (!collidesAt(new THREE.Vector3(next.x, 1.7, next.z), .55)) t.position.copy(next);
+              t.rotation.y = Math.atan2(delta.x, delta.z);
+            }
+          }
+        }
+        hud.mates.textContent = alive;
+      }
+
+      function updateZombies(dt) {
+        for (let i=world.zombies.length-1;i>=0;i--) {
+          const z = world.zombies[i];
+          const data = z.userData;
+          data.attackCd -= dt;
+          data.hitFlash -= dt;
+          let targetType = 'player';
+          let targetPos = world.player.pos;
+          let bestD = z.position.distanceTo(world.player.pos);
+          for (const t of world.teammates) {
+            if (t.userData.down) continue;
+            const d = z.position.distanceTo(t.position);
+            if (d < bestD) { bestD=d; targetPos=t.position; targetType='teammate'; z.userData.targetMate = t; }
+          }
+          const dir = targetPos.clone().sub(z.position); dir.y=0;
+          const d = dir.length();
+          if (d > 1.35) {
+            dir.normalize();
+            const next = z.position.clone().add(dir.multiplyScalar(data.speed*dt));
+            if (!collidesAt(new THREE.Vector3(next.x,1.7,next.z), .5)) z.position.copy(next);
+            else {
+              // simple slide/wobble when blocked
+              const wobble = new THREE.Vector3(-dir.z,0,dir.x).multiplyScalar((Math.random()-.5)*data.speed*dt*1.8);
+              const alt = z.position.clone().add(wobble);
+              if (!collidesAt(new THREE.Vector3(alt.x,1.7,alt.z), .5)) z.position.copy(alt);
+            }
+            z.rotation.y = Math.atan2(dir.x, dir.z);
+          } else if (data.attackCd <= 0) {
+            data.attackCd = 0.82;
+            if (targetType === 'player') {
+              const damage = data.elite ? 18 : 11;
+              world.player.hp -= damage;
+              hud.damageFlash.style.opacity = 1;
+              setTimeout(() => hud.damageFlash.style.opacity = 0, 90);
+              showMsg(`僵屍咬到你！-${damage} HP`);
+            } else {
+              const mate = z.userData.targetMate;
+              if (mate && !mate.userData.down) {
+                mate.userData.hp -= data.elite ? 24 : 15;
+                if (mate.userData.hp <= 0) {
+                  mate.userData.down = true;
+                  showMsg(`${mate.userData.name} 倒下了！靠近按 E 使用治療針救他！`);
+                }
+              }
+            }
+          }
+          // flash material on hit
+          z.traverse(o => {
+            if (o.isMesh && o.material && o.material.color) {
+              if (data.hitFlash > 0) o.material.emissive = new THREE.Color(0x441111);
+              else if (o.material.emissive) o.material.emissive.setHex(0x000000);
+            }
+          });
+        }
+      }
+
+      function updateParticles(dt) {
+        for (let i=world.particles.length-1;i>=0;i--) {
+          const p = world.particles[i];
+          p.userData.life -= dt;
+          if (p.material && 'opacity' in p.material) p.material.opacity = Math.max(0, p.userData.life / .1);
+          if (p.userData.life <= 0) { scene.remove(p); world.particles.splice(i,1); }
+        }
+      }
+
+      function updateLighting(dt) {
+        const night = world.phase === 'night';
+        const t = THREE.MathUtils.damp(world.nightIntensity, night ? 1 : 0, 2.2, dt);
+        world.nightIntensity = t;
+        const bgDay = new THREE.Color(0x101722), bgNight = new THREE.Color(0x030507);
+        scene.background = bgDay.clone().lerp(bgNight, t);
+        scene.fog.color = scene.background.clone();
+        scene.fog.near = 20 - t*8;
+        scene.fog.far = 95 - t*35;
+        scene.traverse(o => {
+          if (o.userData && o.userData.kind === 'sun') o.intensity = 1.2 - t*.85;
+        });
+      }
+
+      function render() { if (renderer && scene && camera) renderer.render(scene, camera); }
+
+      function updateHUD() {
+        hud.hp.textContent = Math.max(0, Math.round(world.player.hp));
+        hud.money.textContent = Math.round(world.player.money);
+        hud.gunName.textContent = currentWeapon.name;
+        hud.ammo.textContent = `${ammo}/${currentWeapon.mag}${reloading?' 換彈中':''}`;
+        hud.syringes.textContent = world.player.syringes;
+        hud.phase.textContent = world.phase === 'day' ? '白天' : '夜晚';
+        hud.phase.className = world.phase === 'day' ? 'good' : 'danger';
+        hud.timer.textContent = Math.ceil(world.phaseTime);
+        hud.day.textContent = world.day;
+        hud.zombiesLeft.textContent = world.zombies.length;
+        $('shopMoney').textContent = `目前金錢：$${Math.round(world.player.money)}　目前武器：${currentWeapon.name}`;
+      }
+
+      function showMsg(txt) {
+        hud.message.textContent = txt;
+        hud.message.style.opacity = 1;
+        clearTimeout(showMsg.t);
+        showMsg.t = setTimeout(() => hud.message.style.opacity = 0, 2300);
+      }
+
+      function drawMinimap() {
+        const c = $('minimap'); const ctx = c.getContext('2d');
+        ctx.clearRect(0,0,160,160);
+        ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.fillRect(0,0,160,160);
+        ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.strokeRect(8,8,144,144);
+        const conv = (v) => 80 + v / 46 * 72;
+        ctx.fillStyle = '#ffd85a'; ctx.beginPath(); ctx.arc(conv(world.player.pos.x), conv(world.player.pos.z), 4, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#55d6ff';
+        for (const t of world.teammates) { ctx.beginPath(); ctx.arc(conv(t.position.x), conv(t.position.z), t.userData.down?5:3, 0, Math.PI*2); ctx.fill(); }
+        ctx.fillStyle = '#ff5c5c';
+        for (const z of world.zombies) { ctx.beginPath(); ctx.arc(conv(z.position.x), conv(z.position.z), z.userData.elite?3.5:2.3, 0, Math.PI*2); ctx.fill(); }
+        ctx.fillStyle = '#fff'; ctx.font = '11px Arial'; ctx.fillText('小地圖', 10, 14);
+      }
+
+      function endGame() {
+        gameEnded = true;
+        if (pointerLocked) document.exitPointerLock();
+        $('finalStats').innerHTML = `你撐到第 <b>${world.day}</b> 天，擊倒 <b>${world.player.kills}</b> 隻僵屍，爆頭 <b>${world.player.headshots}</b> 次。`;
+        $('gameOver').style.display = 'flex';
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
